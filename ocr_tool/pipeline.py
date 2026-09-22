@@ -3,8 +3,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from io import StringIO
-from html.parser import HTMLParser
+from html import unescape
 from pathlib import Path
 
 from PIL import Image
@@ -165,13 +164,25 @@ def ocr_page(model, processor, config, image_path, model_id=None, max_tokens=409
     return _html_tables_to_markdown(text)
 
 
+_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _clean_cell(cell):
+    cell = _BR_RE.sub(" ", cell)
+    cell = _TAG_RE.sub("", cell)
+    cell = unescape(cell)
+    cell = " ".join(cell.split())
+    return cell.replace("|", r"\|")
+
+
 def _html_tables_to_markdown(text):
     def _convert_table(match):
         html = match.group(0)
         rows = []
         for tr in re.finditer(r"<tr[^>]*>(.*?)</tr>", html, re.DOTALL):
             cells = re.findall(r"<(?:td|th)[^>]*>(.*?)</(?:td|th)>", tr.group(1), re.DOTALL)
-            rows.append([c.strip() for c in cells])
+            rows.append([_clean_cell(c) for c in cells])
         if not rows:
             return html
         widths = [

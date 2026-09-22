@@ -1,3 +1,4 @@
+import re
 import sys
 import time
 from datetime import date
@@ -10,6 +11,14 @@ from ocr_tool.pipeline import load_model, ocr_page
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tiff", ".tif", ".webp", ".bmp", ".heic", ".heif"}
 
 
+def _natural_key(path):
+    """Sort key that orders page2 before page10."""
+    return [
+        int(part) if part.isdigit() else part.lower()
+        for part in re.split(r"(\d+)", path.name)
+    ]
+
+
 def collect_images(input_path):
     path = Path(input_path)
 
@@ -20,14 +29,19 @@ def collect_images(input_path):
         raise click.BadParameter(f"Path does not exist: {path}")
 
     images = sorted(
-        p for p in path.iterdir()
-        if p.suffix.lower() in IMAGE_EXTENSIONS
+        (p for p in path.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS),
+        key=_natural_key,
     )
 
     if not images:
         raise click.BadParameter(f"No image files found in: {path}")
 
     return images
+
+
+def _safe_comment(exc):
+    """Neutralise "--" so an error string cannot terminate the HTML comment early."""
+    return str(exc).replace("--", "- -")
 
 
 @click.command()
@@ -46,7 +60,8 @@ def main(input_path, output, model, max_tokens, temperature, separator):
 
     print(f"Processing {total} image(s)...", file=sys.stderr)
 
-    out = open(output, "w") if output else sys.stdout
+    out = open(output, "w", encoding="utf-8") if output else sys.stdout
+    failures = []
 
     try:
         out.write(
@@ -62,10 +77,18 @@ def main(input_path, output, model, max_tokens, temperature, separator):
             print(f"Page {i + 1}/{total}: {image_path.name} ... ", end="", file=sys.stderr, flush=True)
             start = time.time()
 
-            markdown = ocr_page(model_obj, processor, config, image_path, model_id, max_tokens, temperature)
-
-            elapsed = time.time() - start
-            print(f"done ({elapsed:.1f}s)", file=sys.stderr)
+            try:
+                markdown = ocr_page(
+                    model_obj, processor, config, image_path, model_id, max_tokens, temperature
+                )
+            except Exception as exc:
+                elapsed = time.time() - start
+                print(f"FAILED ({elapsed:.1f}s): {exc}", file=sys.stderr)
+                failures.append(image_path.name)
+                markdown = f"<!-- OCR FAILED for {image_path.name}: {_safe_comment(exc)} -->"
+            else:
+                elapsed = time.time() - start
+                print(f"done ({elapsed:.1f}s)", file=sys.stderr)
 
             if i > 0:
                 out.write(separator)
@@ -77,3 +100,10 @@ def main(input_path, output, model, max_tokens, temperature, separator):
     finally:
         if output:
             out.close()
+
+    if failures:
+        print(
+            f"{len(failures)} of {total} page(s) failed: {', '.join(failures)}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)

@@ -29,7 +29,7 @@ uv run ocr-tool page.jpg
 # Save to file
 uv run ocr-tool page.jpg -o output.md
 
-# Process a directory of images (sorted alphabetically)
+# Process a directory of images (natural sort: page2 before page10)
 uv run ocr-tool ./pages/ -o book.md
 
 # Custom separator between pages
@@ -64,6 +64,10 @@ warning: VLM-generated OCR — text, formatting, and especially chart/figure dat
 
 Each source image is preceded by a comment: `<!-- source: filename.png -->`
 
+If a page fails to process, the run continues and that page is replaced with
+`<!-- OCR FAILED for filename.png: reason -->`, keeping output aligned with the source images.
+The command exits `1` when any page failed.
+
 Structured markdown with:
 
 - Headings (`#`, `##`, `###`) based on visual prominence
@@ -94,6 +98,13 @@ Tested on Apple M5 Pro 48GB (32B model):
 |---|---|---|
 | Time per page | 5-8s | 15-30s |
 | Peak memory | ~8GB | ~22GB |
+
+## Development
+
+```bash
+uv sync --group dev
+uv run pytest
+```
 
 ## Porting to Windows/Linux
 

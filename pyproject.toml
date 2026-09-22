@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Local OCR tool for document pages using VLM inference on Apple Silicon"
 requires-python = ">=3.11"
 dependencies = [
-    "mlx-vlm>=0.1.0",
+    "mlx-vlm>=0.6",
     "Pillow>=10.0",
     "pillow-heif>=0.18.0",
     "click>=8.0",
@@ -12,6 +12,9 @@ dependencies = [
 
 [project.scripts]
 ocr-tool = "ocr_tool.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
 
 [build-system]
 requires = ["hatchling"]
