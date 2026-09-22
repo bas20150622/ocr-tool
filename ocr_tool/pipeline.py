@@ -57,7 +57,10 @@ OCR_PROMPT_SMALL = (
     "`![IMAGE: detailed description of the visual](<!-- TODO -->)` "
     "with data values, labels, and legend entries in the description. "
     "Transcribe only text visible in the image — include partial sentences at edges exactly as they appear, "
-    "never complete or skip them. No commentary."
+    "never complete or skip them."
+    " Write all mathematics as LaTeX: $...$ for inline math "
+    "(including single variables in running text), $$...$$ for display equations."
+    " No commentary."
 )
 
 OCR_PROMPT_LARGE = (
@@ -75,7 +78,10 @@ OCR_PROMPT_LARGE = (
     "- If text is cut off at the edge of the image, stop exactly where the visible text ends. "
     "Never complete partial words or sentences beyond what is visible in the image. "
     "If the page starts mid-sentence, include that partial text exactly as visible.\n"
-    "- Use markdown pipe tables for tabular data.\n\n"
+    "- Use markdown pipe tables for tabular data.\n"
+    "- Write all mathematics as LaTeX: $...$ for inline math, including single "
+    "variables and symbols that appear in running text. Use $$...$$ on its own "
+    "lines for display equations.\n\n"
     "Figures and charts:\n"
     "- For every chart, graph, diagram, figure, or illustration, output a placeholder: "
     "`![IMAGE: detailed description](<!-- TODO -->)`\n"
@@ -135,6 +141,8 @@ def preprocess_image(path):
 
 
 def ocr_page(model, processor, config, image_path, model_id=None, max_tokens=4096, temperature=0.1):
+    """Return (markdown, finish_reason). finish_reason is "length" when the
+    model hit max_tokens and the page is therefore cut short."""
     prompt = OCR_PROMPT_LARGE if _is_large_model(model_id) else OCR_PROMPT_SMALL
     img = preprocess_image(image_path)
 
@@ -164,8 +172,23 @@ def ocr_page(model, processor, config, image_path, model_id=None, max_tokens=409
     text = output.text
     text = re.sub(r"^```(?:markdown)?\s*\n", "", text)
     text = re.sub(r"\n```\s*$", "", text)
+    text = _normalize_math_delimiters(text)
 
-    return _html_tables_to_markdown(text)
+    return _html_tables_to_markdown(text), getattr(output, "finish_reason", None)
+
+
+_DISPLAY_MATH_RE = re.compile(r"\\\[(.*?)\\\]", re.DOTALL)
+_INLINE_MATH_RE = re.compile(r"\\\((.*?)\\\)", re.DOTALL)
+
+
+def _normalize_math_delimiters(text):
+    """Fold LaTeX \\[..\\] and \\(..\\) onto the $$..$$ / $..$ style.
+
+    The 7B model emits the bracket form and ignores prompt instructions to do
+    otherwise, so the two tiers are reconciled here instead of in the prompt.
+    """
+    text = _DISPLAY_MATH_RE.sub(lambda m: f"$${m.group(1)}$$", text)
+    return _INLINE_MATH_RE.sub(lambda m: f"${m.group(1)}$", text)
 
 
 _BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)

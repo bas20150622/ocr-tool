@@ -68,6 +68,11 @@ If a page fails to process, the run continues and that page is replaced with
 `<!-- OCR FAILED for filename.png: reason -->`, keeping output aligned with the source images.
 The command exits `1` when any page failed.
 
+If a page hits `--max-tokens` the text is cut off mid-page, so the page is followed by
+`<!-- INCOMPLETE: filename.png hit the N-token limit (finish_reason: length) ... -->`.
+Truncation is reported on stderr but does not fail the run — re-run those pages with a higher
+`--max-tokens`.
+
 Structured markdown with:
 
 - Headings (`#`, `##`, `###`) based on visual prominence
@@ -75,6 +80,10 @@ Structured markdown with:
 - Markdown pipe tables
 - Lists
 - Figure/chart placeholders: `![IMAGE: detailed description](<!-- TODO -->)`
+- Math as LaTeX: `$...$` inline, `$$...$$` display
+
+Both model tiers emit LaTeX, but the 7B uses `\[...\]` and ignores prompt instructions to do
+otherwise, so delimiters are normalised to the `$$...$$` form after generation.
 
 ## Adaptive model selection
 

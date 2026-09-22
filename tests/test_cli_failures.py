@@ -34,7 +34,7 @@ def test_one_bad_page_does_not_lose_the_others(pages, tmp_path):
     def ocr_page(model, processor, config, image_path, *args):
         if image_path.name == "page2.png":
             raise RuntimeError("boom")
-        return f"text of {image_path.name}"
+        return f"text of {image_path.name}", "stop"
 
     result, text = _run(pages, tmp_path, ocr_page)
 
@@ -47,7 +47,7 @@ def test_one_bad_page_does_not_lose_the_others(pages, tmp_path):
 
 
 def test_all_pages_succeed_exits_zero(pages, tmp_path):
-    result, text = _run(pages, tmp_path, lambda *a: "ok")
+    result, text = _run(pages, tmp_path, lambda *a: ("ok", "stop"))
     assert result.exit_code == 0
     assert text.count("ok") == 3
 
@@ -76,3 +76,34 @@ def test_keyboard_interrupt_is_not_swallowed_as_a_page_failure(pages, tmp_path):
     assert "OCR FAILED" not in text
     # aborted during the first page, so no page content was ever written
     assert "<!-- source:" not in text
+
+
+def test_truncated_page_is_marked_and_named_in_the_output(pages, tmp_path):
+    """A page cut off at max_tokens must say so, next to the image it came from."""
+
+    def ocr_page(model, processor, config, image_path, *args):
+        if image_path.name == "page2.png":
+            return "text that stops mid-sen", "length"
+        return f"text of {image_path.name}", "stop"
+
+    result, text = _run(pages, tmp_path, ocr_page)
+
+    assert "<!-- INCOMPLETE: page2.png hit the 4096-token limit" in text
+    assert "finish_reason: length" in text
+    # the marker sits inside page2's own section, after its source comment
+    section = text.split("<!-- source: page2.png -->")[1]
+    assert "INCOMPLETE" in section.split("<!-- source:")[0]
+    # truncation is reported but is not a hard failure
+    assert "OCR FAILED" not in text
+    assert result.exit_code == 0
+
+
+def test_clean_pages_carry_no_incomplete_marker(pages, tmp_path):
+    _, text = _run(pages, tmp_path, lambda *a: ("ok", "stop"))
+    assert "INCOMPLETE" not in text
+
+
+def test_missing_finish_reason_is_treated_as_clean(pages, tmp_path):
+    """Older mlx_vlm builds may not populate finish_reason at all."""
+    _, text = _run(pages, tmp_path, lambda *a: ("ok", None))
+    assert "INCOMPLETE" not in text

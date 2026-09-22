@@ -62,6 +62,7 @@ def main(input_path, output, model, max_tokens, temperature, separator):
 
     out = open(output, "w", encoding="utf-8") if output else sys.stdout
     failures = []
+    truncated = []
 
     try:
         out.write(
@@ -78,7 +79,7 @@ def main(input_path, output, model, max_tokens, temperature, separator):
             start = time.time()
 
             try:
-                markdown = ocr_page(
+                markdown, finish_reason = ocr_page(
                     model_obj, processor, config, image_path, model_id, max_tokens, temperature
                 )
             except Exception as exc:
@@ -88,7 +89,17 @@ def main(input_path, output, model, max_tokens, temperature, separator):
                 markdown = f"<!-- OCR FAILED for {image_path.name}: {_safe_comment(exc)} -->"
             else:
                 elapsed = time.time() - start
-                print(f"done ({elapsed:.1f}s)", file=sys.stderr)
+                if finish_reason == "length":
+                    print(f"TRUNCATED ({elapsed:.1f}s)", file=sys.stderr)
+                    truncated.append(image_path.name)
+                    markdown += (
+                        f"\n\n<!-- INCOMPLETE: {_safe_comment(image_path.name)} hit the "
+                        f"{max_tokens}-token limit (finish_reason: {finish_reason}). "
+                        f"The text above stops mid-page. Re-run this page with a higher "
+                        f"--max-tokens. -->"
+                    )
+                else:
+                    print(f"done ({elapsed:.1f}s)", file=sys.stderr)
 
             if i > 0:
                 out.write(separator)
@@ -100,6 +111,13 @@ def main(input_path, output, model, max_tokens, temperature, separator):
     finally:
         if output:
             out.close()
+
+    if truncated:
+        print(
+            f"{len(truncated)} of {total} page(s) truncated at --max-tokens "
+            f"{max_tokens}: {', '.join(truncated)}",
+            file=sys.stderr,
+        )
 
     if failures:
         print(
