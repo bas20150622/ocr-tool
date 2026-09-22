@@ -1,3 +1,4 @@
+import os
 import platform
 import re
 import subprocess
@@ -86,7 +87,7 @@ OCR_PROMPT_LARGE = (
 
 
 def _is_large_model(model_id):
-    return model_id != DEFAULT_MODEL
+    return model_id is not None and model_id != DEFAULT_MODEL
 
 
 def load_model(model_id=None):
@@ -137,11 +138,14 @@ def ocr_page(model, processor, config, image_path, model_id=None, max_tokens=409
     prompt = OCR_PROMPT_LARGE if _is_large_model(model_id) else OCR_PROMPT_SMALL
     img = preprocess_image(image_path)
 
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        tmp_path = f.name
-        img.save(tmp_path)
+    # mlx_vlm only accepts image paths here, so the page goes via a temp file.
+    # The descriptor is closed before PIL writes to the path: leaving it open
+    # means two handles on one file, which fails on Windows.
+    fd, tmp_path = tempfile.mkstemp(suffix=".png")
+    os.close(fd)
 
     try:
+        img.save(tmp_path)
         formatted_prompt = apply_chat_template(
             processor, config, prompt, num_images=1
         )
